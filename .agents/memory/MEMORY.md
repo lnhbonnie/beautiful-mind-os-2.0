@@ -1,0 +1,7 @@
+- [Postgres date-column format](postgres-date-col.md) — Drizzle `date()` column returns full timestamp string from pg driver; always strip `T` when parsing for display.
+- [Wave 1 session/profile arch](wave1-session-profile.md) — anonymous_sessions + profiles schema, cookie flow, FK constraint order, and lessons learned.
+- [dueDate Zod coercion](zod-date-coercion.md) — OpenAPI `format: date` → Orval generates `zod.coerce.date()`, yielding a `Date` object; convert to `YYYY-MM-DD` string before writing to Drizzle `date` column.
+- [drizzle-kit push TTY](drizzle-push-tty.md) — `pnpm --filter @workspace/db run push` fails non-interactively; use `executeSql()` in code_execution to run raw ALTER TABLE instead.
+- [OpenAPI + DB schema sync](openapi-db-sync.md) — When adding columns to DB schema, also add to all 3 OpenAPI schemas (Task, TaskInput, TaskUpdate) then run codegen; otherwise API types won't include the new fields.
+- [Today's Flow timeline layout](todays-flow-layout.md) — Dynamic absolute-position timeline: PX_PER_MIN = timelineH/totalMinutes (ResizeObserver on outer div); CLAMP 48–110px; collision pad 8px; workday window from settings; outer div is flex:1 with flowBodyRef ref callback.
+- [App settings store](app-settings.md) — localStorage-backed settings in `lib/settings.ts`; broadcasts `bm-settings-change` custom event for cross-component sync; `getUserTimeZone()` in `timezone.ts` reads from settings, not a constant.

@@ -1,0 +1,544 @@
+openapi: 3.1.0
+info:
+  # Do not change the title, if the title changes, the import paths will be broken
+  title: Api
+  version: 0.1.0
+  description: API specification
+servers:
+  - url: /api
+    description: Base API path
+tags:
+  - name: health
+    description: Health operations
+  - name: tasks
+    description: Task operations
+  - name: ai
+    description: AI assistant operations
+  - name: session
+    description: Anonymous session operations
+  - name: profile
+    description: Profile operations
+paths:
+  /anonymous-session:
+    post:
+      operationId: bootstrapAnonymousSession
+      tags: [session]
+      summary: Bootstrap or renew the anonymous session cookie
+      description: >
+        Idempotent. If a valid bm_session cookie is present the session is
+        acknowledged (lastSeenAt updated). Otherwise a new profile and session
+        are created and the cookie is set. Never returns profile data.
+      responses:
+        "200":
+          description: Session acknowledged or created
+
+  /profile:
+    get:
+      operationId: getProfile
+      tags: [profile]
+      summary: Get the current profile
+      responses:
+        "200":
+          description: Profile found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+        "401":
+          description: No authenticated session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    patch:
+      operationId: updateProfile
+      tags: [profile]
+      summary: Update the current profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProfileUpdate"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: No authenticated session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /healthz:
+    get:
+      operationId: healthCheck
+      tags: [health]
+      summary: Health check
+      description: Returns server health status
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+
+  /tasks:
+    get:
+      operationId: listTasks
+      tags: [tasks]
+      summary: List tasks
+      parameters:
+        - name: search
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+        - name: priority
+          in: query
+          schema:
+            type: string
+        - name: clientName
+          in: query
+          schema:
+            type: string
+        - name: projectName
+          in: query
+          schema:
+            type: string
+        - name: channel
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of tasks
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Task"
+    post:
+      operationId: createTask
+      tags: [tasks]
+      summary: Create a task
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskInput"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /tasks/{id}/history:
+    get:
+      operationId: getTaskHistory
+      tags: [tasks]
+      summary: Get field-change history for a task
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: List of history entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TaskHistory"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /tasks/{id}/first-steps:
+    post:
+      operationId: generateFirstSteps
+      tags: [ai]
+      summary: Generate or regenerate AI first steps for a task
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FirstStepsRequest"
+      responses:
+        "200":
+          description: Generated steps saved and returned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FirstStepsResult"
+        "404":
+          description: Task not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /tasks/{id}:
+    get:
+      operationId: getTask
+      tags: [tasks]
+      summary: Get a task
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Task found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    patch:
+      operationId: updateTask
+      tags: [tasks]
+      summary: Update a task
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskUpdate"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      operationId: deleteTask
+      tags: [tasks]
+      summary: Delete a task
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+components:
+  schemas:
+    Profile:
+      type: object
+      required:
+        - firstName
+        - lastName
+        - preferredName
+        - displayNameSource
+        - createdAt
+        - updatedAt
+      properties:
+        firstName:
+          type: ["string", "null"]
+        lastName:
+          type: ["string", "null"]
+        preferredName:
+          type: ["string", "null"]
+        displayNameSource:
+          type: string
+          enum: ["first_name", "preferred_name"]
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    ProfileUpdate:
+      type: object
+      properties:
+        firstName:
+          type: ["string", "null"]
+        lastName:
+          type: ["string", "null"]
+        preferredName:
+          type: ["string", "null"]
+        displayNameSource:
+          type: string
+          enum: ["first_name", "preferred_name"]
+
+    HealthStatus:
+      type: object
+      properties:
+        status:
+          type: string
+      required:
+        - status
+
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+
+    Task:
+      type: object
+      required:
+        - id
+        - title
+        - status
+        - priority
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        notes:
+          type: ["string", "null"]
+        clientName:
+          type: ["string", "null"]
+        projectName:
+          type: ["string", "null"]
+        channel:
+          type: ["string", "null"]
+        tags:
+          type: ["array", "null"]
+          items:
+            type: string
+        estimateMinutes:
+          type: ["integer", "null"]
+        status:
+          type: string
+        priority:
+          type: string
+        dueDate:
+          type: ["string", "null"]
+          format: date
+        outcomeTitle:
+          type: ["string", "null"]
+        momentumText:
+          type: ["string", "null"]
+        scheduledStart:
+          type: ["string", "null"]
+          format: date-time
+        scheduledEnd:
+          type: ["string", "null"]
+          format: date-time
+        iconEmoji:
+          type: ["string", "null"]
+        iconBgColor:
+          type: ["string", "null"]
+        sortOrder:
+          type: ["integer", "null"]
+        createdAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: ["string", "null"]
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    TaskHistory:
+      type: object
+      required:
+        - id
+        - taskId
+        - fieldName
+        - verb
+        - changedAt
+      properties:
+        id:
+          type: integer
+        taskId:
+          type: integer
+        fieldName:
+          type: string
+        oldValue:
+          type: ["string", "null"]
+        newValue:
+          type: ["string", "null"]
+        verb:
+          type: string
+        changedAt:
+          type: string
+          format: date-time
+
+    TaskInput:
+      type: object
+      required:
+        - title
+      properties:
+        title:
+          type: string
+          minLength: 1
+        notes:
+          type: string
+        clientName:
+          type: string
+        projectName:
+          type: string
+        channel:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        estimateMinutes:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+        priority:
+          type: string
+        dueDate:
+          type: string
+          format: date
+        outcomeTitle:
+          type: string
+        momentumText:
+          type: string
+        scheduledStart:
+          type: string
+          format: date-time
+        iconEmoji:
+          type: string
+        iconBgColor:
+          type: string
+        sortOrder:
+          type: integer
+
+    TaskUpdate:
+      type: object
+      properties:
+        title:
+          type: string
+          minLength: 1
+        notes:
+          type: ["string", "null"]
+        clientName:
+          type: ["string", "null"]
+        projectName:
+          type: ["string", "null"]
+        channel:
+          type: ["string", "null"]
+        tags:
+          type: ["array", "null"]
+          items:
+            type: string
+        estimateMinutes:
+          type: ["integer", "null"]
+        status:
+          type: string
+        priority:
+          type: string
+        dueDate:
+          type: ["string", "null"]
+          format: date
+        outcomeTitle:
+          type: ["string", "null"]
+        momentumText:
+          type: ["string", "null"]
+        scheduledStart:
+          type: ["string", "null"]
+          format: date-time
+        scheduledEnd:
+          type: ["string", "null"]
+          format: date-time
+        firstSteps:
+          type: ["array", "null"]
+          items:
+            type: string
+        firstStepsSource:
+          type: ["string", "null"]
+        firstStepsTaskSnapshot:
+          type: ["string", "null"]
+        iconEmoji:
+          type: ["string", "null"]
+        iconBgColor:
+          type: ["string", "null"]
+        sortOrder:
+          type: ["integer", "null"]
+
+    FirstStepsRequest:
+      type: object
+      properties:
+        dayContext:
+          type: string
+
+    FirstStepsResult:
+      type: object
+      required: [steps, source]
+      properties:
+        steps:
+          type: array
+          items:
+            type: string
+        source:
+          type: string
