@@ -1,10 +1,13 @@
 import { Router, type IRouter } from "express";
 import { eq } from "drizzle-orm";
 import { db, tasksTable } from "@workspace/db";
-import { openai } from "@workspace/integrations-openai-ai-server";
+import { openai, isOpenAIConfigured } from "@workspace/integrations-openai-ai-server";
 import { logger } from "../lib/logger";
 
 const router: IRouter = Router();
+
+// gpt-5-mini is retired by OpenAI on Dec 11, 2026. Override with OPENAI_MODEL if needed.
+const MODEL = process.env.OPENAI_MODEL ?? "gpt-6-luna";
 
 const SYSTEM_PROMPT = `Break this task into exactly 3 tiny actionable next steps.
 
@@ -15,7 +18,7 @@ Rules:
 - No motivational language, no advice, no tips
 - No generic steps like "start working on it" or "make progress"
 - No step that requires a decision — only physical actions
-- Maximum 30 words per step
+- Maximum 15 words per step
 
 Examples of correct output:
 
@@ -56,14 +59,15 @@ function buildUserPrompt(
 function isValidStep(s: unknown): boolean {
   if (typeof s !== "string") return false;
   const trimmed = s.trim();
-  if (trimmed.length < 3 || trimmed.length > 60) return false;
+  // Must match the prompt: short, concrete, one action. The old check capped
+  // steps at 7 words / 60 characters while the prompt allowed 30 words, so
+  // every real AI answer was rejected and users only ever saw fallback steps.
+  if (trimmed.length < 3 || trimmed.length > 160) return false;
   const words = trimmed.split(/\s+/);
-  if (words.length < 2 || words.length > 7) return false;
+  if (words.length < 2 || words.length > 20) return false;
   if (!/^[A-Za-z]/.test(trimmed)) return false;
   const lower = trimmed.toLowerCase();
-  if (lower.includes("complete task") || lower === "fix layout" || lower === "test views") return false;
-  // Reject if it's just repeating the full task title
-  if (lower.includes("build homepage prototype") && words.length > 2) return false;
+  if (lower.includes("complete task") || lower.includes("start working on it") || lower.includes("make progress")) return false;
   return true;
 }
 
@@ -94,8 +98,7 @@ function fallbackSteps(title: string): string[] {
   if (t.includes("read") || t.includes("review") || t.includes("study")) {
     return ["Open the document", "Read first paragraph", "Note one idea"];
   }
-  const words = title.split(" ").slice(0, 2).join(" ");
-  return [`Open ${words}`, "Read the first part", "Start the first step"];
+  return ["Open the related doc or app", "Write the task title at the top", "Do the first 5 minutes"];
 }
 
 async function callAI(
@@ -105,13 +108,16 @@ async function callAI(
   notes: string | null,
   dayContext: string,
 ): Promise<{ steps: string[]; source: "ai" | "fallback" }> {
+  if (!isOpenAIConfigured) {
+    return { steps: fallbackSteps(title), source: "fallback" };
+  }
   try {
     const userPrompt = buildUserPrompt(title, priority, estimateMinutes, notes, dayContext);
 
     // First attempt
     const res1 = await openai.chat.completions.create({
-      model: "gpt-5-mini",
-      max_completion_tokens: 200,
+      model: MODEL,
+      max_completion_tokens: 1500,
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
         { role: "user", content: userPrompt },
@@ -132,8 +138,8 @@ async function callAI(
 
     // Second attempt with stricter prompt
     const res2 = await openai.chat.completions.create({
-      model: "gpt-5-mini",
-      max_completion_tokens: 200,
+      model: MODEL,
+      max_completion_tokens: 1500,
       messages: [
         { role: "system", content: SYSTEM_PROMPT + " IMPORTANT: Return ONLY the raw JSON array. No markdown, no explanation. Example: [\"Open file\", \"Find section\", \"Edit line\"]" },
         { role: "user", content: userPrompt },

@@ -50,3 +50,6 @@ Thumbs.db
 
 # Local tool configs (can hold login tokens)
 .config/
+
+# Vercel build output
+.vercel/
