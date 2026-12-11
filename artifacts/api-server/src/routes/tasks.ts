@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { eq, ilike, or, and, isNull, type SQL } from "drizzle-orm";
+import { eq, ilike, or, and, type SQL } from "drizzle-orm";
 import { db, tasksTable, taskHistoryTable } from "@workspace/db";
 import {
   CreateTaskBody,
@@ -37,14 +37,8 @@ function toHistoryString(val: unknown): string | null {
   return String(val);
 }
 
-// GET /tasks — list with optional search/filter (scoped to profile, excludes soft-deleted)
+// GET /tasks — list with optional search/filter
 router.get("/tasks", async (req, res): Promise<void> => {
-  const profileId = req.profileId;
-  if (!profileId) {
-    res.status(401).json({ error: "No authenticated session" });
-    return;
-  }
-
   const { search, status, priority, clientName, projectName, channel } =
     req.query as {
       search?: string;
@@ -55,19 +49,22 @@ router.get("/tasks", async (req, res): Promise<void> => {
       channel?: string;
     };
 
-  const conditions: SQL<unknown>[] = [
-    eq(tasksTable.profileId, profileId) as SQL<unknown>,
-    isNull(tasksTable.deletedAt) as SQL<unknown>,
-  ];
+  const conditions: SQL<unknown>[] = [];
 
   if (status) conditions.push(eq(tasksTable.status, status));
   if (priority) conditions.push(eq(tasksTable.priority, priority));
   if (clientName)
-    conditions.push(ilike(tasksTable.clientName, `%${clientName}%`) as SQL<unknown>);
+    conditions.push(
+      ilike(tasksTable.clientName, `%${clientName}%`) as SQL<unknown>,
+    );
   if (projectName)
-    conditions.push(ilike(tasksTable.projectName, `%${projectName}%`) as SQL<unknown>);
+    conditions.push(
+      ilike(tasksTable.projectName, `%${projectName}%`) as SQL<unknown>,
+    );
   if (channel)
-    conditions.push(ilike(tasksTable.channel, `%${channel}%`) as SQL<unknown>);
+    conditions.push(
+      ilike(tasksTable.channel, `%${channel}%`) as SQL<unknown>,
+    );
   if (search) {
     conditions.push(
       or(
@@ -85,21 +82,14 @@ router.get("/tasks", async (req, res): Promise<void> => {
   const tasks = await db
     .select()
     .from(tasksTable)
-    .where(and(...conditions))
+    .where(conditions.length > 0 ? and(...conditions) : undefined)
     .orderBy(tasksTable.createdAt);
 
-  // ListTasksResponse Zod schema strips profileId and deletedAt (not in OpenAPI spec)
   res.json(ListTasksResponse.parse(tasks));
 });
 
-// POST /tasks — create (owned by current profile)
+// POST /tasks — create
 router.post("/tasks", async (req, res): Promise<void> => {
-  const profileId = req.profileId;
-  if (!profileId) {
-    res.status(401).json({ error: "No authenticated session" });
-    return;
-  }
-
   const parsed = CreateTaskBody.safeParse(req.body);
   if (!parsed.success) {
     req.log.warn({ err: parsed.error.message }, "Invalid task body");
@@ -126,7 +116,7 @@ router.post("/tasks", async (req, res): Promise<void> => {
 
   const [task] = await db
     .insert(tasksTable)
-    .values({ ...data, status, estimateMinutes, dueDate, scheduledEnd, profileId })
+    .values({ ...data, status, estimateMinutes, dueDate, scheduledEnd })
     .returning();
 
   // Write creation history entry
@@ -144,12 +134,6 @@ router.post("/tasks", async (req, res): Promise<void> => {
 
 // GET /tasks/:id
 router.get("/tasks/:id", async (req, res): Promise<void> => {
-  const profileId = req.profileId;
-  if (!profileId) {
-    res.status(401).json({ error: "No authenticated session" });
-    return;
-  }
-
   const params = GetTaskParams.safeParse(req.params);
   if (!params.success) {
     res.status(400).json({ error: params.error.message });
@@ -159,13 +143,7 @@ router.get("/tasks/:id", async (req, res): Promise<void> => {
   const [task] = await db
     .select()
     .from(tasksTable)
-    .where(
-      and(
-        eq(tasksTable.id, params.data.id),
-        eq(tasksTable.profileId, profileId) as SQL<unknown>,
-        isNull(tasksTable.deletedAt) as SQL<unknown>,
-      ),
-    );
+    .where(eq(tasksTable.id, params.data.id));
 
   if (!task) {
     res.status(404).json({ error: "Task not found" });
@@ -177,31 +155,9 @@ router.get("/tasks/:id", async (req, res): Promise<void> => {
 
 // GET /tasks/:id/history
 router.get("/tasks/:id/history", async (req, res): Promise<void> => {
-  const profileId = req.profileId;
-  if (!profileId) {
-    res.status(401).json({ error: "No authenticated session" });
-    return;
-  }
-
   const params = GetTaskParams.safeParse(req.params);
   if (!params.success) {
     res.status(400).json({ error: params.error.message });
-    return;
-  }
-
-  // Verify ownership before returning history
-  const [task] = await db
-    .select({ id: tasksTable.id })
-    .from(tasksTable)
-    .where(
-      and(
-        eq(tasksTable.id, params.data.id),
-        eq(tasksTable.profileId, profileId) as SQL<unknown>,
-      ),
-    );
-
-  if (!task) {
-    res.status(404).json({ error: "Task not found" });
     return;
   }
 
@@ -216,12 +172,6 @@ router.get("/tasks/:id/history", async (req, res): Promise<void> => {
 
 // PATCH /tasks/:id
 router.patch("/tasks/:id", async (req, res): Promise<void> => {
-  const profileId = req.profileId;
-  if (!profileId) {
-    res.status(401).json({ error: "No authenticated session" });
-    return;
-  }
-
   const params = UpdateTaskParams.safeParse(req.params);
   if (!params.success) {
     res.status(400).json({ error: params.error.message });
@@ -237,17 +187,11 @@ router.patch("/tasks/:id", async (req, res): Promise<void> => {
 
   const data = parsed.data;
 
-  // Fetch current state — scoped to profile + not deleted
+  // Fetch current state for comparison + scheduledEnd recalculation
   const [current] = await db
     .select()
     .from(tasksTable)
-    .where(
-      and(
-        eq(tasksTable.id, params.data.id),
-        eq(tasksTable.profileId, profileId) as SQL<unknown>,
-        isNull(tasksTable.deletedAt) as SQL<unknown>,
-      ),
-    );
+    .where(eq(tasksTable.id, params.data.id));
 
   if (!current) {
     res.status(404).json({ error: "Task not found" });
@@ -268,21 +212,34 @@ router.patch("/tasks/:id", async (req, res): Promise<void> => {
   let scheduledEndOverride: Date | null | undefined;
   if (data.scheduledStart !== undefined || data.estimateMinutes !== undefined) {
     const start =
-      data.scheduledStart !== undefined ? data.scheduledStart : current.scheduledStart;
+      data.scheduledStart !== undefined
+        ? data.scheduledStart
+        : current.scheduledStart;
     const minutes =
-      data.estimateMinutes !== undefined ? data.estimateMinutes : current.estimateMinutes;
+      data.estimateMinutes !== undefined
+        ? data.estimateMinutes
+        : current.estimateMinutes;
 
-    scheduledEndOverride = start && minutes
-      ? new Date(start.getTime() + minutes * 60_000)
-      : null;
+    scheduledEndOverride =
+      start && minutes
+        ? new Date(start.getTime() + minutes * 60_000)
+        : null;
   }
 
   const updatePayload: Record<string, unknown> = { ...data };
+  // completedAt is always derived server-side from status transitions below —
+  // never accept a client-supplied value.
   delete updatePayload.completedAt;
-  if (dueDateStr !== undefined) updatePayload.dueDate = dueDateStr;
-  if (scheduledEndOverride !== undefined) updatePayload.scheduledEnd = scheduledEndOverride;
+  if (dueDateStr !== undefined) {
+    updatePayload.dueDate = dueDateStr;
+  }
+  if (scheduledEndOverride !== undefined) {
+    updatePayload.scheduledEnd = scheduledEndOverride;
+  }
 
-  // Server-side completedAt: set when status → "done", clear when status ← "done"
+  // Server-side source of truth for completedAt: set when status transitions
+  // to "done", clear when it transitions away from "done". Never trust a
+  // client-supplied completedAt value.
   if (data.status !== undefined && data.status !== current.status) {
     if (data.status === "done") {
       updatePayload.completedAt = new Date();
@@ -291,7 +248,7 @@ router.patch("/tasks/:id", async (req, res): Promise<void> => {
     }
   }
 
-  // Compute history rows
+  // Compute history rows for changed fields
   const historyRows: {
     taskId: number;
     fieldName: string;
@@ -304,10 +261,9 @@ router.patch("/tasks/:id", async (req, res): Promise<void> => {
     if (!(field in data)) continue;
 
     const rawOld = current[field as keyof typeof current];
-    const rawNew =
-      field === "dueDate" && dueDateStr !== undefined
-        ? dueDateStr
-        : data[field as keyof typeof data];
+    const rawNew = field === "dueDate" && dueDateStr !== undefined
+      ? dueDateStr
+      : data[field as keyof typeof data];
 
     const oldStr = toHistoryString(rawOld);
     const newStr = toHistoryString(rawNew as unknown);
@@ -324,7 +280,7 @@ router.patch("/tasks/:id", async (req, res): Promise<void> => {
     });
   }
 
-  // Transactional update + history
+  // Transactional: update task + insert history
   const [task] = await db.transaction(async (tx) => {
     const [updated] = await tx
       .update(tasksTable)
@@ -348,14 +304,8 @@ router.patch("/tasks/:id", async (req, res): Promise<void> => {
   res.json(UpdateTaskResponse.parse(task));
 });
 
-// DELETE /tasks/:id — soft delete (sets deletedAt, never hard-removes the row)
+// DELETE /tasks/:id
 router.delete("/tasks/:id", async (req, res): Promise<void> => {
-  const profileId = req.profileId;
-  if (!profileId) {
-    res.status(401).json({ error: "No authenticated session" });
-    return;
-  }
-
   const params = DeleteTaskParams.safeParse(req.params);
   if (!params.success) {
     res.status(400).json({ error: params.error.message });
@@ -363,23 +313,16 @@ router.delete("/tasks/:id", async (req, res): Promise<void> => {
   }
 
   const [task] = await db
-    .update(tasksTable)
-    .set({ deletedAt: new Date() })
-    .where(
-      and(
-        eq(tasksTable.id, params.data.id),
-        eq(tasksTable.profileId, profileId) as SQL<unknown>,
-        isNull(tasksTable.deletedAt) as SQL<unknown>,
-      ),
-    )
-    .returning({ id: tasksTable.id });
+    .delete(tasksTable)
+    .where(eq(tasksTable.id, params.data.id))
+    .returning();
 
   if (!task) {
     res.status(404).json({ error: "Task not found" });
     return;
   }
 
-  req.log.info({ taskId: params.data.id }, "Task soft-deleted");
+  req.log.info({ taskId: params.data.id }, "Task deleted");
   res.sendStatus(204);
 });
 

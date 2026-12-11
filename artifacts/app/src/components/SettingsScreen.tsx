@@ -1,23 +1,10 @@
-import React, { useState, useRef, useCallback } from 'react';
+import React, { useState } from 'react';
 import { useSettings, minutesToTimeString, timeStringToMinutes } from '../lib/settings';
 
-type Section = 'profile' | 'general' | 'rituals';
-
-type PublicProfile = {
-  firstName: string | null;
-  lastName: string | null;
-  preferredName: string | null;
-  displayNameSource: 'first_name' | 'preferred_name';
-  createdAt: string;
-  updatedAt: string;
-};
-
-type ProfileUpdateData = Partial<Pick<PublicProfile, 'firstName' | 'lastName' | 'preferredName' | 'displayNameSource'>>;
+type Section = 'general' | 'rituals';
 
 interface Props {
   onBack: () => void;
-  profile: PublicProfile | null;
-  onProfileUpdate: (data: ProfileUpdateData) => Promise<void>;
 }
 
 // ─── Curated IANA timezone list ───────────────────────────────────────────────
@@ -60,15 +47,9 @@ const TIMEZONE_OPTIONS: { iana: string; label: string }[] = [
   { iana: 'Pacific/Auckland',      label: '(UTC+12:00) Auckland, Wellington' },
 ];
 
-export function SettingsScreen({ onBack, profile, onProfileUpdate }: Props) {
+export function SettingsScreen({ onBack }: Props) {
   const [activeSection, setActiveSection] = useState<Section>('rituals');
   const [settings, updateSettings] = useSettings();
-
-  const SECTIONS: { key: Section; label: string }[] = [
-    { key: 'profile', label: 'Profile' },
-    { key: 'general', label: 'General' },
-    { key: 'rituals', label: 'Rituals' },
-  ];
 
   return (
     <div style={{
@@ -134,10 +115,10 @@ export function SettingsScreen({ onBack, profile, onProfileUpdate }: Props) {
             paddingLeft: 8,
           }}>Account</div>
 
-          {SECTIONS.map(({ key, label }) => (
+          {(['general', 'rituals'] as Section[]).map((s) => (
             <button
-              key={key}
-              onClick={() => setActiveSection(key)}
+              key={s}
+              onClick={() => setActiveSection(s)}
               style={{
                 display: 'block',
                 width: '100%',
@@ -148,13 +129,13 @@ export function SettingsScreen({ onBack, profile, onProfileUpdate }: Props) {
                 cursor: 'pointer',
                 fontSize: 13,
                 fontFamily: 'inherit',
-                fontWeight: activeSection === key ? 500 : 400,
-                color: activeSection === key ? '#111827' : '#6B7280',
-                background: activeSection === key ? '#EDE8E0' : 'none',
+                fontWeight: activeSection === s ? 500 : 400,
+                color: activeSection === s ? '#111827' : '#6B7280',
+                background: activeSection === s ? '#EDE8E0' : 'none',
                 marginBottom: 2,
               }}
             >
-              {label}
+              {s === 'general' ? 'General' : 'Rituals'}
             </button>
           ))}
         </div>
@@ -167,13 +148,6 @@ export function SettingsScreen({ onBack, profile, onProfileUpdate }: Props) {
           padding: '32px 40px',
           maxWidth: 680,
         }}>
-          {activeSection === 'profile' && (
-            <ProfileSection
-              profile={profile}
-              onProfileUpdate={onProfileUpdate}
-            />
-          )}
-
           {activeSection === 'general' && (
             <div>
               <h2 style={{ fontSize: 18, fontWeight: 600, marginBottom: 4, marginTop: 0 }}>General</h2>
@@ -312,152 +286,6 @@ export function SettingsScreen({ onBack, profile, onProfileUpdate }: Props) {
           )}
         </div>
       </div>
-    </div>
-  );
-}
-
-// ─── Profile section ──────────────────────────────────────────────────────────
-
-function ProfileSection({
-  profile,
-  onProfileUpdate,
-}: {
-  profile: PublicProfile | null;
-  onProfileUpdate: (data: ProfileUpdateData) => Promise<void>;
-}) {
-  // Local input state — initialised from profile, reflects edits before save
-  const [firstName, setFirstName] = useState(profile?.firstName ?? '');
-  const [lastName, setLastName] = useState(profile?.lastName ?? '');
-  const [preferredName, setPreferredName] = useState(profile?.preferredName ?? '');
-  const [displayNameSource, setDisplayNameSource] = useState<'first_name' | 'preferred_name'>(
-    profile?.displayNameSource ?? 'first_name',
-  );
-
-  // Monotonic save version — prevents stale responses from clobbering newer edits
-  const saveVersionRef = useRef(0);
-
-  const autosave = useCallback(
-    async (data: ProfileUpdateData) => {
-      const myVersion = ++saveVersionRef.current;
-      try {
-        await onProfileUpdate(data);
-        // onProfileUpdate updates the React Query cache in the parent.
-        // Only apply if no newer save has been issued since we fired.
-        if (myVersion !== saveVersionRef.current) return;
-        // Parent already updated the cache; nothing more to do here.
-      } catch (err) {
-        console.error('Profile autosave failed:', err);
-      }
-    },
-    [onProfileUpdate],
-  );
-
-  // Blur → autosave for text fields
-  const handleFirstNameBlur = () =>
-    autosave({ firstName: firstName.trim() || null });
-  const handleLastNameBlur = () =>
-    autosave({ lastName: lastName.trim() || null });
-  const handlePreferredNameBlur = () =>
-    autosave({ preferredName: preferredName.trim() || null });
-
-  // Immediate → autosave for radio
-  const handleSourceChange = (value: 'first_name' | 'preferred_name') => {
-    setDisplayNameSource(value);
-    autosave({ displayNameSource: value });
-  };
-
-  const nameInputStyle: React.CSSProperties = {
-    border: '1px solid #D1C9BE',
-    borderRadius: 7,
-    padding: '7px 10px',
-    fontSize: 13,
-    fontFamily: 'inherit',
-    background: '#FFF',
-    color: '#111827',
-    outline: 'none',
-    width: 220,
-  };
-
-  return (
-    <div>
-      <h2 style={{ fontSize: 18, fontWeight: 600, marginBottom: 4, marginTop: 0 }}>Profile</h2>
-      <p style={{ fontSize: 13, color: '#6B7280', marginBottom: 32, marginTop: 0 }}>
-        How you want the app to know you.
-      </p>
-
-      {/* First name */}
-      <SettingRow label="First name">
-        <input
-          type="text"
-          value={firstName}
-          onChange={(e) => setFirstName(e.target.value)}
-          onBlur={handleFirstNameBlur}
-          style={nameInputStyle}
-        />
-      </SettingRow>
-
-      <Divider />
-
-      {/* Last name */}
-      <SettingRow label="Last name">
-        <input
-          type="text"
-          value={lastName}
-          onChange={(e) => setLastName(e.target.value)}
-          onBlur={handleLastNameBlur}
-          style={nameInputStyle}
-        />
-      </SettingRow>
-
-      <Divider />
-
-      {/* Preferred name */}
-      <SettingRow
-        label="Preferred name"
-        description="Optional. A nickname or name you go by other than your first name."
-      >
-        <input
-          type="text"
-          value={preferredName}
-          onChange={(e) => setPreferredName(e.target.value)}
-          onBlur={handlePreferredNameBlur}
-          style={nameInputStyle}
-        />
-      </SettingRow>
-
-      <Divider />
-
-      {/* Call me by */}
-      <SettingRow
-        label="Call me by"
-        description="Which name appears in the app's greeting."
-      >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {(['first_name', 'preferred_name'] as const).map((val) => (
-            <label
-              key={val}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-                cursor: 'pointer',
-                fontSize: 13,
-                color: '#374151',
-              }}
-            >
-              <input
-                type="radio"
-                name="displayNameSource"
-                value={val}
-                checked={displayNameSource === val}
-                onChange={() => handleSourceChange(val)}
-                style={{ accentColor: '#111827', width: 15, height: 15, cursor: 'pointer' }}
-              />
-              {val === 'first_name' ? 'First name' : 'Preferred name'}
-            </label>
-          ))}
-        </div>
-      </SettingRow>
     </div>
   );
 }

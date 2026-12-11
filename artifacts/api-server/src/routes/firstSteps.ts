@@ -181,6 +181,20 @@ router.post("/tasks/:id/first-steps", async (req, res): Promise<void> => {
   }
 
   const dayContext = typeof req.body?.dayContext === "string" ? req.body.dayContext : "";
+  const force = req.body?.force === true;
+
+  // Reuse saved AI steps for the same title, so page loads don't pay for a new
+  // AI call. "Regenerate" sends force: true and always asks the AI again.
+  if (
+    !force &&
+    task.firstStepsSource === "ai" &&
+    task.firstStepsTaskSnapshot === task.title &&
+    Array.isArray(task.firstSteps) &&
+    task.firstSteps.length === 3
+  ) {
+    res.json({ steps: task.firstSteps, source: "ai" });
+    return;
+  }
 
   const { steps, source } = await callAI(
     task.title,

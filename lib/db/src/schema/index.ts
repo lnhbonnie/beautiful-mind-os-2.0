@@ -6,14 +6,9 @@ import {
   integer,
   date,
   boolean,
-  uuid,
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
-import { profilesTable } from "./profile";
-
-export * from "./profile";
-export * from "./sessions";
 
 // ─── Objectives ───────────────────────────────────────────────────────────────
 
@@ -95,12 +90,6 @@ export const tasksTable = pgTable("tasks", {
   firstStepsTaskSnapshot: text("first_steps_task_snapshot"),
   // Persistent manual ordering within a priority bucket (lower = earlier)
   sortOrder: integer("sort_order"),
-  // Soft-delete timestamp — NULL means active, non-NULL means deleted
-  deletedAt: timestamp("deleted_at", { withTimezone: true }),
-  // Profile ownership — NOT NULL + FK (added in Step 11 after backfill)
-  profileId: uuid("profile_id")
-    .notNull()
-    .references(() => profilesTable.id, { onDelete: "restrict" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .notNull()

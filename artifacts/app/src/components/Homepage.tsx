@@ -1,6 +1,4 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { ensureAnonymousSession } from '../lib/bootstrapSession';
-import { resolveDisplayName } from '../lib/resolveDisplayName';
 import { createPortal } from 'react-dom';
 import EmojiPicker from 'emoji-picker-react';
 import {
@@ -27,15 +25,6 @@ import type { ScheduleSuggestion } from '../lib/suggestions';
 import { SettingsScreen } from './SettingsScreen';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
-
-type PublicProfile = {
-  firstName: string | null;
-  lastName: string | null;
-  preferredName: string | null;
-  displayNameSource: 'first_name' | 'preferred_name';
-  createdAt: string;
-  updatedAt: string;
-};
 
 type Task = {
   id: number;
@@ -214,11 +203,11 @@ const api = {
     fetch(`/api/tasks/${id}`, { method: 'DELETE' }).then((r) => {
       if (!r.ok && r.status !== 404) throw new Error('Failed to delete task');
     }),
-  generateFirstSteps: (id: number, dayContext: string): Promise<{ steps: string[]; source: string }> =>
+  generateFirstSteps: (id: number, dayContext: string, force = false): Promise<{ steps: string[]; source: string }> =>
     fetch(`/api/tasks/${id}/first-steps`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ dayContext }),
+      body: JSON.stringify({ dayContext, force }),
     }).then((r) => {
       if (!r.ok) throw new Error('Failed to generate steps');
       return r.json();
@@ -234,20 +223,6 @@ const api = {
       .catch(() => ({ connected: false, reason: 'error' })),
   googleDisconnect: () =>
     fetch('/api/google/disconnect', { method: 'POST' }).then((r) => r.json()),
-  getProfile: (): Promise<PublicProfile> =>
-    fetch('/api/profile').then((r) => {
-      if (!r.ok) throw new Error('Failed to load profile');
-      return r.json();
-    }),
-  updateProfile: (data: Partial<Pick<PublicProfile, 'firstName' | 'lastName' | 'preferredName' | 'displayNameSource'>>): Promise<PublicProfile> =>
-    fetch('/api/profile', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data),
-    }).then((r) => {
-      if (!r.ok) throw new Error('Failed to update profile');
-      return r.json();
-    }),
 };
 
 // ─── Utilities ────────────────────────────────────────────────────────────────
@@ -2245,7 +2220,7 @@ function TodayRightRail({
     setStepsLoading(true);
     setStepsError(false);
     try {
-      const result = await api.generateFirstSteps(t.id, dayContextRef.current);
+      const result = await api.generateFirstSteps(t.id, dayContextRef.current, force);
       setLocalSteps(result.steps);
       setLocalStepsSource(result.source);
       lastGeneratedFor.current = t.title;
@@ -2796,31 +2771,6 @@ function FocusMode({ task, onBack }: { task: CurrentTask | null; onBack: () => v
 
 function HomepageInner() {
   const client = useQueryClient();
-
-  // ── Session bootstrap (single-flight, must succeed before tasks load) ──────
-  const bootstrapQuery = useQuery({
-    queryKey: ['session-bootstrap'],
-    queryFn: ensureAnonymousSession,
-    staleTime: Infinity,
-    gcTime: Infinity,
-    retry: 3,
-  });
-
-  // ── Profile (gated on bootstrap) ──────────────────────────────────────────
-  const { data: profile = null } = useQuery<PublicProfile | null>({
-    queryKey: ['profile'],
-    queryFn: api.getProfile,
-    enabled: bootstrapQuery.isSuccess,
-  });
-
-  const onProfileUpdate = useCallback(
-    async (data: Partial<Pick<PublicProfile, 'firstName' | 'lastName' | 'preferredName' | 'displayNameSource'>>) => {
-      const updated = await api.updateProfile(data);
-      client.setQueryData<PublicProfile | null>(['profile'], updated);
-    },
-    [client],
-  );
-
   const [settings, updateSettings] = useSettings();
   const todayKey = getTodayKeyInUserTimeZone();
   const [allSuggestions, updateSuggestions] = useSuggestions(todayKey);
@@ -2845,11 +2795,7 @@ function HomepageInner() {
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const [selectedCalDay, setSelectedCalDay] = useState<Date>(today);
 
-  const { data: tasks = [], isSuccess: tasksLoaded } = useQuery<Task[]>({
-    queryKey: ['tasks'],
-    queryFn: api.list,
-    enabled: bootstrapQuery.isSuccess,
-  });
+  const { data: tasks = [], isSuccess: tasksLoaded } = useQuery<Task[]>({ queryKey: ['tasks'], queryFn: api.list });
 
   // ── Suggestion collection (replaces mutating rollover) ─────────────────────
   // Runs once per session when tasks load. For every unfinished prior-day task
@@ -3062,53 +3008,12 @@ function HomepageInner() {
     flowTrackRoRef.current = ro;
   }, []);
 
-  // Bootstrap error gate — must come before any early returns that render content
-  if (bootstrapQuery.isError) {
-    return (
-      <div style={{
-        height: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        fontFamily: 'Inter, sans-serif',
-        background: '#FAF7F2',
-      }}>
-        <div style={{ textAlign: 'center', maxWidth: 320 }}>
-          <p style={{ color: '#6B7280', fontSize: 14, marginBottom: 16 }}>
-            Could not connect. Please check your connection and try again.
-          </p>
-          <button
-            onClick={() => bootstrapQuery.refetch()}
-            style={{
-              padding: '8px 20px',
-              background: '#111827',
-              color: '#FFF',
-              border: 'none',
-              borderRadius: 8,
-              fontSize: 13,
-              fontFamily: 'inherit',
-              cursor: 'pointer',
-            }}
-          >
-            Retry
-          </button>
-        </div>
-      </div>
-    );
-  }
-
   if (appView === 'focus') {
     return <FocusMode task={currentMostImportant} onBack={() => setAppView('home')} />;
   }
 
   if (appView === 'settings') {
-    return (
-      <SettingsScreen
-        onBack={() => setAppView('home')}
-        profile={profile}
-        onProfileUpdate={onProfileUpdate}
-      />
-    );
+    return <SettingsScreen onBack={() => setAppView('home')} />;
   }
 
   // Compute actualFlowEndMinutes for ClockHeader — uses same gating rule as Today's Flow.
@@ -3287,9 +3192,7 @@ function HomepageInner() {
               <UserPlusIcon />
               Invite someone
             </div>
-          : <div className="bonnie-btn" style={{ fontSize: 13, fontWeight: 400, color: 'var(--text-secondary)', cursor: 'pointer' }} onClick={() => setAppView('settings')}>
-              {profile ? (resolveDisplayName(profile) ?? 'Welcome back.') : 'Welcome back.'}
-            </div>
+          : <div className="bonnie-btn" style={{ fontSize: 13, fontWeight: 400, color: 'var(--text-secondary)', cursor: 'pointer' }} onClick={() => setAppView('settings')}>Bonnie L</div>
         }
       </div>
 

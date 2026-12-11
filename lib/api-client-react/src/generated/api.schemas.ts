@@ -5,44 +5,6 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
-export type ProfileDisplayNameSource = typeof ProfileDisplayNameSource[keyof typeof ProfileDisplayNameSource];
-
-
-export const ProfileDisplayNameSource = {
-  first_name: 'first_name',
-  preferred_name: 'preferred_name',
-} as const;
-
-export interface Profile {
-  /** @nullable */
-  firstName: string | null;
-  /** @nullable */
-  lastName: string | null;
-  /** @nullable */
-  preferredName: string | null;
-  displayNameSource: ProfileDisplayNameSource;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export type ProfileUpdateDisplayNameSource = typeof ProfileUpdateDisplayNameSource[keyof typeof ProfileUpdateDisplayNameSource];
-
-
-export const ProfileUpdateDisplayNameSource = {
-  first_name: 'first_name',
-  preferred_name: 'preferred_name',
-} as const;
-
-export interface ProfileUpdate {
-  /** @nullable */
-  firstName?: string | null;
-  /** @nullable */
-  lastName?: string | null;
-  /** @nullable */
-  preferredName?: string | null;
-  displayNameSource?: ProfileUpdateDisplayNameSource;
-}
-
 export interface HealthStatus {
   status: string;
 }

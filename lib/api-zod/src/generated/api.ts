@@ -9,39 +9,6 @@ import * as zod from 'zod';
 
 
 /**
- * @summary Get the current profile
- */
-export const GetProfileResponse = zod.object({
-  "firstName": zod.string().nullable(),
-  "lastName": zod.string().nullable(),
-  "preferredName": zod.string().nullable(),
-  "displayNameSource": zod.enum(['first_name', 'preferred_name']),
-  "createdAt": zod.coerce.date(),
-  "updatedAt": zod.coerce.date()
-})
-
-
-/**
- * @summary Update the current profile
- */
-export const UpdateProfileBody = zod.object({
-  "firstName": zod.string().nullish(),
-  "lastName": zod.string().nullish(),
-  "preferredName": zod.string().nullish(),
-  "displayNameSource": zod.enum(['first_name', 'preferred_name']).optional()
-})
-
-export const UpdateProfileResponse = zod.object({
-  "firstName": zod.string().nullable(),
-  "lastName": zod.string().nullable(),
-  "preferredName": zod.string().nullable(),
-  "displayNameSource": zod.enum(['first_name', 'preferred_name']),
-  "createdAt": zod.coerce.date(),
-  "updatedAt": zod.coerce.date()
-})
-
-
-/**
  * Returns server health status
  * @summary Health check
  */

@@ -14,72 +14,7 @@ tags:
     description: Task operations
   - name: ai
     description: AI assistant operations
-  - name: session
-    description: Anonymous session operations
-  - name: profile
-    description: Profile operations
 paths:
-  /anonymous-session:
-    post:
-      operationId: bootstrapAnonymousSession
-      tags: [session]
-      summary: Bootstrap or renew the anonymous session cookie
-      description: >
-        Idempotent. If a valid bm_session cookie is present the session is
-        acknowledged (lastSeenAt updated). Otherwise a new profile and session
-        are created and the cookie is set. Never returns profile data.
-      responses:
-        "200":
-          description: Session acknowledged or created
-
-  /profile:
-    get:
-      operationId: getProfile
-      tags: [profile]
-      summary: Get the current profile
-      responses:
-        "200":
-          description: Profile found
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Profile"
-        "401":
-          description: No authenticated session
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-    patch:
-      operationId: updateProfile
-      tags: [profile]
-      summary: Update the current profile
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/ProfileUpdate"
-      responses:
-        "200":
-          description: Updated
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Profile"
-        "400":
-          description: Bad request
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "401":
-          description: No authenticated session
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-
   /healthz:
     get:
       operationId: healthCheck
@@ -290,45 +225,6 @@ paths:
 
 components:
   schemas:
-    Profile:
-      type: object
-      required:
-        - firstName
-        - lastName
-        - preferredName
-        - displayNameSource
-        - createdAt
-        - updatedAt
-      properties:
-        firstName:
-          type: ["string", "null"]
-        lastName:
-          type: ["string", "null"]
-        preferredName:
-          type: ["string", "null"]
-        displayNameSource:
-          type: string
-          enum: ["first_name", "preferred_name"]
-        createdAt:
-          type: string
-          format: date-time
-        updatedAt:
-          type: string
-          format: date-time
-
-    ProfileUpdate:
-      type: object
-      properties:
-        firstName:
-          type: ["string", "null"]
-        lastName:
-          type: ["string", "null"]
-        preferredName:
-          type: ["string", "null"]
-        displayNameSource:
-          type: string
-          enum: ["first_name", "preferred_name"]
-
     HealthStatus:
       type: object
       properties:
